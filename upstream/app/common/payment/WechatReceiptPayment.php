@@ -420,6 +420,9 @@ final class WechatReceiptPayment extends BasePayment implements PaymentInterface
             throw new UnsupportedPaymentOperationException();
         }
         $record = $this->receipt($payload, $context['channel_id']);
+        if (array_key_exists('listening', $record)) {
+            return $record;
+        }
         return [
             $this->receiptResult(
                 $this->locateReceipt($record, $context['channel_id'], $context['received_at']),
@@ -452,6 +455,10 @@ final class WechatReceiptPayment extends BasePayment implements PaymentInterface
         }
         if (!is_array($content)) {
             throw new ReceiptMessageException('invalid_message');
+        }
+        $heartbeat = $this->notificationValidator->heartbeat($content, $message['from']);
+        if ($heartbeat !== null) {
+            return $heartbeat;
         }
         // 同一认证入口接收手机与 PC；认证后按明确的发送方/消息格式解析，不使用外部 source 开关。
         if (in_array($message['from'], [self::PAY_ACCOUNT, self::RECEIPT_ACCOUNT], true)) {
@@ -558,14 +565,15 @@ final class WechatReceiptPayment extends BasePayment implements PaymentInterface
             $fields[$key] = $read('./value/word', $row);
         }
         $timestamp = $message['createTime'];
-        if ($account === self::PAY_ACCOUNT) {
+        // 微信支付公众号同时发送赞赏和个人收款码消息，只有赞赏模板携带“到账时间”。
+        if ($account === self::PAY_ACCOUNT && str_starts_with($title, '二维码赞赏到账')) {
             $pattern = '/^二维码赞赏到账(\d+(?:\.\d{1,2})?)元(?:$|[（(])/u';
             $date = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $fields['到账时间'] ?? '');
             if (!$date || $date->format('Y-m-d H:i:s') !== $fields['到账时间']) {
                 throw new ReceiptMessageException('invalid_message');
             }
             $timestamp = $date->getTimestamp();
-        } elseif (str_starts_with($title, '[店员消息]')) {
+        } elseif ($account === self::RECEIPT_ACCOUNT && str_starts_with($title, '[店员消息]')) {
             $pattern = '/^\[店员消息\]收款到账(\d+(?:\.\d{1,2})?)元$/u';
             if (
                 !str_contains($fields['说明'] ?? '', '已存入店长') ||
@@ -574,12 +582,15 @@ final class WechatReceiptPayment extends BasePayment implements PaymentInterface
                 throw new ReceiptMessageException('unsupported_message');
             }
         } else {
-            $pattern = '/^微信支付收款(\d+(?:\.\d{1,2})?)元(?:$|[（(])/u';
+            $personal = $account === self::PAY_ACCOUNT;
+            $pattern = $personal
+                ? '/^个人收款码到账[¥￥]\s*(\d+(?:\.\d{1,2})?)$/u'
+                : '/^微信支付收款(\d+(?:\.\d{1,2})?)元(?:$|[（(])/u';
             if (
                 !str_contains($fields['备注'] ?? '', '收款成功') ||
                 !str_contains(
                     $fields['备注'] ?? '',
-                    isset($fields['收款店铺']) ? '经营账户' : '零钱',
+                    $personal || !isset($fields['收款店铺']) ? '零钱' : '经营账户',
                 )
             ) {
                 throw new ReceiptMessageException('unsupported_message');
