@@ -1,5 +1,5 @@
-commit=3fa81f8a3390d74b5a30f8d7b6a995f39fe8eb20
-timestamp=2026-11-11T08:48:04Z
+commit=2e380b23abc749b8b3d433c97beffcaa56933a5a
+timestamp=2026-12-16T13:07:56Z
 upstream_url=https://github.com/techhaha/mpay
 upstream_branch=v1
-source_ref=V1.3.8
+source_ref=V1.3.9-7-g2e380b2
